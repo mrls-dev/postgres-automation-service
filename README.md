@@ -16,8 +16,6 @@ uv run ruff check app tests
 # 4) Start API
 uv run uvicorn app.main:app --reload
 
-# 5) Bootstrap Terraform remote state (one-time)
-cd terraform/envs/bootstrap && terraform init && terraform plan
 ```
 
 ## First Day Setup (Copy/Paste)
@@ -27,45 +25,7 @@ cd terraform/envs/bootstrap && terraform init && terraform plan
 uv sync --dev
 uv run ruff check app tests
 uv run pytest -q
-
-# 2) Bootstrap Terraform remote state (one-time)
-cd terraform/envs/bootstrap
-cp terraform.tfvars.example terraform.tfvars
-terraform init
-terraform plan
-terraform apply
-terraform output
 ```
-
-After `terraform output`, set these in GitHub repository environment `network`:
-
-- `AWS_NETWORK_ROLE_ARN`
-- `AWS_REGION`
-- `PROJECT_NAME`
-- `VPC_CIDR`
-- `PUBLIC_SUBNET_CIDRS`
-- `PRIVATE_SUBNET_CIDRS`
-- `AVAILABILITY_ZONES`
-- `TF_STATE_BUCKET` (from bootstrap output `state_bucket_name`)
-- `TF_LOCK_TABLE` (from bootstrap output `lock_table_name`)
-
-Then run GitHub Action `.github/workflows/network-provision.yml` with:
-
-- `action=plan` and `env=dev`
-- review and approve `network` environment gate
-- rerun with `action=apply` and `env=dev`
-
-## Post-Network Next Step
-
-After network apply succeeds:
-
-- Confirm outputs exist in remote state at `network/dev/terraform.tfstate`
-- Push changes to `main` that include app infrastructure or manifests
-- Trigger app deployment workflows:
-	- `.github/workflows/deploy-eks.yml` for EKS/RDS/ECR and Kubernetes rollout
-	- `.github/workflows/deploy-lambda.yml` for Lambda package and code update
-
-Tip: run EKS deployment first so the core API and database are available, then deploy Lambda/API Gateway integration.
 
 ## Highlights
 
@@ -73,8 +33,6 @@ Tip: run EKS deployment first so the core API and database are available, then d
 - CRUD for posts
 - Vote and unvote posts
 - Protected routes with bearer JWT tokens
-- Terraform modules for VPC, EKS, RDS, ECR, Lambda, and API Gateway
-- Isolated network pipeline and bootstrap workflow for remote state infrastructure
 
 ## Tech Stack
 
@@ -87,7 +45,6 @@ Tip: run EKS deployment first so the core API and database are available, then d
 - passlib + bcrypt for password hashing
 - uv for dependency and environment management
 - pytest + Ruff
-- Terraform + GitHub Actions + AWS OIDC
 
 ## Repository Layout
 
@@ -103,15 +60,7 @@ Tip: run EKS deployment first so the core API and database are available, then d
 │   ├── utils.py
 │   └── routers/
 ├── tests/
-├── terraform/
-│   ├── envs/
-│   │   ├── bootstrap/
-│   │   ├── network/
-│   │   └── app/
-│   └── modules/
-├── k8s/
 ├── lambda/
-├── .github/workflows/
 ├── pyproject.toml
 ├── Makefile
 └── pytest.ini
@@ -200,58 +149,9 @@ Vote direction values:
 - `1` = add vote
 - `0` = remove vote
 
-## Infrastructure Workflow
-
-### 1. Bootstrap remote state (one time per AWS account/environment)
-
-Creates S3 state bucket and DynamoDB lock table using local backend:
-
-```bash
-cd terraform/envs/bootstrap
-cp terraform.tfvars.example terraform.tfvars
-terraform init
-terraform plan
-terraform apply
-terraform output
-```
-
-Use outputs for GitHub secrets:
-
-- `TF_STATE_BUCKET`
-- `TF_LOCK_TABLE`
-
-### 2. Provision network (VPC only)
-
-Workflow: `.github/workflows/network-provision.yml`
-
-- Trigger manually with `action=plan` first
-- Approve protected `network` environment
-- Then run `action=apply`
-
-Required `network` environment secrets include:
-
-- `AWS_NETWORK_ROLE_ARN`
-- `AWS_REGION`
-- `PROJECT_NAME`
-- `VPC_CIDR`
-- `PUBLIC_SUBNET_CIDRS`
-- `PRIVATE_SUBNET_CIDRS`
-- `AVAILABILITY_ZONES`
-- `TF_STATE_BUCKET`
-- `TF_LOCK_TABLE`
-
-### 3. Provision app stack
-
-After network is applied, app workflows consume remote state for EKS/RDS/Lambda/API Gateway.
-
 ## Troubleshooting
 
 Relative import error:
 
 - Cause: running module from inside `app/`
 - Fix: run from repo root using `uv run uvicorn app.main:app --reload`
-
-Terraform version mismatch:
-
-- Use `tfenv` and pin via `.terraform-version`
-- Current pinned version: `1.14.7`
